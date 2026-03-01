@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bufio"
 	"fmt"
 	"net"
 	"os"
+	"strings"
 )
 
 // Ensures gofmt doesn't remove the "net" and "os" imports above (feel free to remove this!)
@@ -28,6 +30,34 @@ func main() {
 		os.Exit(1)
 	}
 
-	conn.Write([]byte("HTTP/1.1 200 OK\r\n\r\n"))
+	_, path, _, err := getRequestLine(conn)
+
+	if path == "/" {
+		conn.Write([]byte("HTTP/1.1 200 OK\r\n\r\n"))
+	} else {
+		conn.Write([]byte("HTTP/1.1 404 Not Found\r\n\r\n"))
+	}
 	conn.Close()
+}
+
+func getRequestLine(conn net.Conn) (string, string, string, error) {
+	line, err := bufio.NewReader(conn).ReadString('\n')
+
+	if err != nil {
+		// If an error occurs during reading (e.g., EOF, network error),
+		// return the error.
+		return "", "", "", fmt.Errorf("error reading line: %w", err)
+	}
+
+	parts := strings.Fields(line)
+
+	if len(parts) != 3 {
+		return "", "", "", fmt.Errorf("malformed request line: %s", line)
+	}
+
+	method := parts[0]
+	path := parts[1]
+	httpVersion := parts[2]
+
+	return method, path, httpVersion, nil
 }
