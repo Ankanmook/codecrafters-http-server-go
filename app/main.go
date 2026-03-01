@@ -30,8 +30,11 @@ func main() {
 		os.Exit(1)
 	}
 
-	_, path, httpVersion, err := getRequest(conn)
-	contentType, contentLength, responseBody, hasResponseWithBody, err := getResponseBody(path)
+	reader := bufio.NewReader(conn)
+	_, path, httpVersion, err := getRequest(reader)
+	header, err := getHeader(reader)
+
+	contentType, contentLength, responseBody, hasResponseWithBody, err := getResponseBody(path, header)
 
 	if hasResponseWithBody {
 		if contentType == "text/plain" {
@@ -50,8 +53,34 @@ func main() {
 	conn.Close()
 }
 
-func getRequest(conn net.Conn) (string, string, string, error) {
-	line, err := bufio.NewReader(conn).ReadString('\n')
+func getHeader(reader *bufio.Reader) (map[string]string, error) {
+
+	headers := make(map[string]string)
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			return nil, fmt.Errorf("error reading header: %w", err)
+		}
+
+		// stop when we hit the blank line
+		if line == "\r\n" {
+			break
+		}
+
+		// parse the line here (next step)
+		parts := strings.SplitN(line, ":", 2)
+		if len(parts) == 2 {
+			key := parts[0]
+			value := strings.TrimSpace(parts[1])
+			headers[key] = value
+		}
+	}
+
+	return headers, nil
+}
+
+func getRequest(reader *bufio.Reader) (string, string, string, error) {
+	line, err := reader.ReadString('\n')
 
 	if err != nil {
 		// If an error occurs during reading (e.g., EOF, network error),
@@ -72,10 +101,13 @@ func getRequest(conn net.Conn) (string, string, string, error) {
 	return method, path, httpVersion, nil
 }
 
-func getResponseBody(path string) (string, int32, string, bool, error) {
+func getResponseBody(path string, header map[string]string) (string, int32, string, bool, error) {
 	const prefix = "/echo/"
 	var responseBody string
-	if strings.HasPrefix(path, prefix) {
+
+	if path == "/user-agent" {
+		responseBody = header["User-Agent"]
+	} else if strings.HasPrefix(path, prefix) {
 		responseBody = strings.TrimPrefix(path, prefix)
 	} else {
 		if path == "/" {
@@ -86,6 +118,5 @@ func getResponseBody(path string) (string, int32, string, bool, error) {
 	}
 	contentType := "text/plain"
 	contentLength := len(responseBody)
-
 	return contentType, int32(contentLength), responseBody, true, nil
 }
