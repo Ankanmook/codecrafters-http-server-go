@@ -30,15 +30,20 @@ func main() {
 		os.Exit(1)
 	}
 
-	_, path, _, err := getRequest(conn)
+	_, path, httpVersion, err := getRequest(conn)
 	contentType, contentLength, responseBody, hasResponseWithBody, err := getResponseBody(path)
 
 	if hasResponseWithBody {
-		conn.Write([]byte(fmt.Sprintf("HTTP/1.1 200 OK\r\nContent-Type: %s\r\nContent-Length: %d\r\n\r\n%s",
-			contentType,
-			contentLength,
-			responseBody,
-		)))
+		if contentType == "text/plain" {
+			conn.Write([]byte(fmt.Sprintf("%s 200 OK\r\nContent-Type: %s\r\nContent-Length: %d\r\n\r\n%s",
+				httpVersion,
+				contentType,
+				contentLength,
+				responseBody,
+			)))
+		} else {
+			conn.Write([]byte("HTTP/1.1 200 OK\r\n\r\n"))
+		}
 	} else {
 		conn.Write([]byte("HTTP/1.1 404 Not Found\r\n\r\n"))
 	}
@@ -73,7 +78,11 @@ func getResponseBody(path string) (string, int32, string, bool, error) {
 	if strings.HasPrefix(path, prefix) {
 		responseBody = strings.TrimPrefix(path, prefix)
 	} else {
-		return "", 0, "", false, fmt.Errorf("malformed string: %s", path)
+		if path == "/" {
+			return "", 0, "", true, nil
+		} else {
+			return "", 0, "", false, fmt.Errorf("malformed string: %s", path)
+		}
 	}
 	contentType := "text/plain"
 	contentLength := len(responseBody)
