@@ -24,10 +24,17 @@ func main() {
 		os.Exit(1)
 	}
 
-	conn, err := l.Accept()
+	for {
+		conn, err := l.Accept()
+		go handleConn(conn, err)
+	}
+}
+
+func handleConn(conn net.Conn, err error) {
+
 	if err != nil {
 		fmt.Println("Error accepting connection: ", err.Error())
-		os.Exit(1)
+		return
 	}
 
 	reader := bufio.NewReader(conn)
