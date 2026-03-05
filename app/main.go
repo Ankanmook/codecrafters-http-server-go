@@ -3,9 +3,11 @@ package main
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -49,12 +51,17 @@ func handleConn(conn net.Conn, directory string, err error) {
 	}
 
 	reader := bufio.NewReader(conn)
-	_, path, httpVersion, err := getRequest(reader)
+	method, path, httpVersion, err := getRequest(reader)
 	header, err := getHeader(reader)
 
-	contentType, contentLength, responseBody, hasResponseWithBody, err := getResponseBody(path, header, directory)
-
-	if hasResponseWithBody {
+	contentType, contentLength, responseBody, hasResponseWithBody, err := getResponseBody(path, header, directory, method, reader)
+	if method == "POST" && strings.HasPrefix(path, "/files/") {
+		if err == nil {
+			conn.Write([]byte("HTTP/1.1 201 Created\r\n\r\n"))
+		} else {
+			conn.Write([]byte("HTTP/1.1 500 Internal Server Error\r\n\r\n"))
+		}
+	} else if hasResponseWithBody {
 		if contentType == "application/octet-stream" || contentType == "text/plain" {
 			conn.Write([]byte(fmt.Sprintf("%s 200 OK\r\nContent-Type: %s\r\nContent-Length: %d\r\n\r\n%s",
 				httpVersion,
@@ -119,35 +126,57 @@ func getRequest(reader *bufio.Reader) (string, string, string, error) {
 	return method, path, httpVersion, nil
 }
 
-func getResponseBody(path string, header map[string]string, directory string) (string, int32, string, bool, error) {
+func getResponseBody(path string, header map[string]string, directory string, method string, reader io.Reader) (string, int32, string, bool, error) {
 	const prefix = "/echo/"
 	var responseBody string
 	contentType := "text/plain"
 
-	if path == "/user-agent" {
-		responseBody = header["User-Agent"]
-	} else if strings.HasPrefix(path, prefix) {
-		responseBody = strings.TrimPrefix(path, prefix)
-	} else if strings.HasPrefix(path, "/files/") {
-		filename := strings.TrimPrefix(path, "/files/")
-		// use directory + filename to build the full path
-		// then read the file with os.ReadFile(...)
-		fmt.Println("Filename:", filename)
-		fullPath := filepath.Join(directory, filename)
-		data, err := os.ReadFile(fullPath)
+	if method == "POST" && strings.HasPrefix(path, "/files/") {
+		contentLength, err := strconv.Atoi(header["Content-Length"])
 		if err != nil {
-			return "", 0, "", false, fmt.Errorf("File does not exsits: %s", fullPath)
-		} else {
-			contentType = "application/octet-stream"
-			responseBody = string(data)
+			return "", 0, "", false, fmt.Errorf("Bad Request")
 		}
+
+		buf := make([]byte, contentLength) // create a buffer of the right size
+		io.ReadFull(reader, buf)           // fill it from the reader
+		fmt.Println("Body:", string(buf))  // verify it works
+
+		filename := strings.TrimPrefix(path, "/files/")
+		fullPath := filepath.Join(directory, filename)
+		err = os.WriteFile(fullPath, buf, 0644)
+		if err == nil {
+			//file has been written successfully
+			return "", 0, "", false, nil
+		}
+		return "", 0, "", false, fmt.Errorf("failed to write file: %w", err)
+
 	} else {
-		if path == "/" {
-			return "", 0, "", true, nil
+
+		if path == "/user-agent" {
+			responseBody = header["User-Agent"]
+		} else if strings.HasPrefix(path, prefix) {
+			responseBody = strings.TrimPrefix(path, prefix)
+		} else if strings.HasPrefix(path, "/files/") {
+			filename := strings.TrimPrefix(path, "/files/")
+			// use directory + filename to build the full path
+			// then read the file with os.ReadFile(...)
+			fmt.Println("Filename:", filename)
+			fullPath := filepath.Join(directory, filename)
+			data, err := os.ReadFile(fullPath)
+			if err != nil {
+				return "", 0, "", false, fmt.Errorf("File does not exsits: %s", fullPath)
+			} else {
+				contentType = "application/octet-stream"
+				responseBody = string(data)
+			}
 		} else {
-			return "", 0, "", false, fmt.Errorf("malformed string: %s", path)
+			if path == "/" {
+				return "", 0, "", true, nil
+			} else {
+				return "", 0, "", false, fmt.Errorf("malformed string: %s", path)
+			}
 		}
+		contentLength := len(responseBody)
+		return contentType, int32(contentLength), responseBody, true, nil
 	}
-	contentLength := len(responseBody)
-	return contentType, int32(contentLength), responseBody, true, nil
 }
