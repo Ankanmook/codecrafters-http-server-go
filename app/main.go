@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -18,6 +19,16 @@ func main() {
 
 	// TODO: Uncomment the code below to pass the first stage
 
+	var directory string
+	for i, arg := range os.Args {
+		if arg == "--directory" && i+1 < len(os.Args) {
+			directory = os.Args[i+1]
+			break
+		}
+	}
+
+	fmt.Println("Directory:", directory)
+
 	l, err := net.Listen("tcp", "0.0.0.0:4221")
 	if err != nil {
 		fmt.Println("Failed to bind to port 4221")
@@ -26,11 +37,11 @@ func main() {
 
 	for {
 		conn, err := l.Accept()
-		go handleConn(conn, err)
+		go handleConn(conn, directory, err)
 	}
 }
 
-func handleConn(conn net.Conn, err error) {
+func handleConn(conn net.Conn, directory string, err error) {
 
 	if err != nil {
 		fmt.Println("Error accepting connection: ", err.Error())
@@ -41,10 +52,10 @@ func handleConn(conn net.Conn, err error) {
 	_, path, httpVersion, err := getRequest(reader)
 	header, err := getHeader(reader)
 
-	contentType, contentLength, responseBody, hasResponseWithBody, err := getResponseBody(path, header)
+	contentType, contentLength, responseBody, hasResponseWithBody, err := getResponseBody(path, header, directory)
 
 	if hasResponseWithBody {
-		if contentType == "text/plain" {
+		if contentType == "application/octet-stream" || contentType == "text/plain" {
 			conn.Write([]byte(fmt.Sprintf("%s 200 OK\r\nContent-Type: %s\r\nContent-Length: %d\r\n\r\n%s",
 				httpVersion,
 				contentType,
@@ -108,14 +119,28 @@ func getRequest(reader *bufio.Reader) (string, string, string, error) {
 	return method, path, httpVersion, nil
 }
 
-func getResponseBody(path string, header map[string]string) (string, int32, string, bool, error) {
+func getResponseBody(path string, header map[string]string, directory string) (string, int32, string, bool, error) {
 	const prefix = "/echo/"
 	var responseBody string
+	contentType := "text/plain"
 
 	if path == "/user-agent" {
 		responseBody = header["User-Agent"]
 	} else if strings.HasPrefix(path, prefix) {
 		responseBody = strings.TrimPrefix(path, prefix)
+	} else if strings.HasPrefix(path, "/files/") {
+		filename := strings.TrimPrefix(path, "/files/")
+		// use directory + filename to build the full path
+		// then read the file with os.ReadFile(...)
+		fmt.Println("Filename:", filename)
+		fullPath := filepath.Join(directory, filename)
+		data, err := os.ReadFile(fullPath)
+		if err != nil {
+			return "", 0, "", false, fmt.Errorf("File does not exsits: %s", fullPath)
+		} else {
+			contentType = "application/octet-stream"
+			responseBody = string(data)
+		}
 	} else {
 		if path == "/" {
 			return "", 0, "", true, nil
@@ -123,7 +148,6 @@ func getResponseBody(path string, header map[string]string) (string, int32, stri
 			return "", 0, "", false, fmt.Errorf("malformed string: %s", path)
 		}
 	}
-	contentType := "text/plain"
 	contentLength := len(responseBody)
 	return contentType, int32(contentLength), responseBody, true, nil
 }
