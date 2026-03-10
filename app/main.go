@@ -72,9 +72,9 @@ func handleConn(conn net.Conn, directory string, err error) {
 
 		if method == "POST" && strings.HasPrefix(path, "/files/") {
 			if err == nil {
-				conn.Write([]byte(fmt.Sprintf("HTTP/1.1 201 Created\r\n%s\r\n")))
+				conn.Write([]byte(fmt.Sprintf("HTTP/1.1 201 Created\r\n%s\r\n", connectionHeader)))
 			} else {
-				conn.Write([]byte(fmt.Sprintf("HTTP/1.1 500 Internal Server Error\r\n%s\r\n")))
+				conn.Write([]byte(fmt.Sprintf("HTTP/1.1 500 Internal Server Error\r\n%s\r\n", connectionHeader)))
 			}
 		} else if hasResponseWithBody {
 			if contentType == "application/octet-stream" || contentType == "text/plain" {
