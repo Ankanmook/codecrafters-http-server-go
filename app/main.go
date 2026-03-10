@@ -7,7 +7,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 )
 
@@ -63,22 +62,13 @@ func handleConn(conn net.Conn, directory string, err error) {
 		}
 	} else if hasResponseWithBody {
 		if contentType == "application/octet-stream" || contentType == "text/plain" {
+			encodingHeader := ""
 			if contentEncoding == "gzip" {
-				conn.Write([]byte(fmt.Sprintf("%s 200 OK\r\nContent-Type: %s\r\nContent-Encoding: %s\r\nContent-Length: %d\r\n\r\n%s",
-					httpVersion,
-					contentType,
-					contentEncoding,
-					contentLength,
-					responseBody,
-				)))
-			} else {
-				conn.Write([]byte(fmt.Sprintf("%s 200 OK\r\nContent-Type: %s\r\nContent-Length: %d\r\n\r\n%s",
-					httpVersion,
-					contentType,
-					contentLength,
-					responseBody,
-				)))
+				encodingHeader = fmt.Sprintf("Content-Encoding: %s\r\n", contentEncoding)
 			}
+			conn.Write([]byte(fmt.Sprintf("%s 200 OK\r\nContent-Type: %s\r\nContent-Length: %d\r\n%s\r\n%s",
+				httpVersion, contentType, contentLength, encodingHeader, responseBody,
+			)))
 		} else {
 			conn.Write([]byte("HTTP/1.1 200 OK\r\n\r\n"))
 		}
@@ -152,51 +142,29 @@ func getResponseBody(path string, header map[string]string, directory string, me
 		}
 	}
 
-	if method == "POST" && strings.HasPrefix(path, "/files/") {
-		contentLength, err := strconv.Atoi(header["Content-Length"])
-		if err != nil {
-			return "", 0, "", false, contentEncoding, fmt.Errorf("Bad Request")
-		}
+	// handle "/" early, avoids nesting below
+	if path == "/" {
+		return "", 0, "", true, contentEncoding, nil
+	}
 
-		buf := make([]byte, contentLength) // create a buffer of the right size
-		io.ReadFull(reader, buf)           // fill it from the reader
-
+	if path == "/user-agent" {
+		responseBody = header["User-Agent"]
+	} else if strings.HasPrefix(path, prefix) {
+		responseBody = strings.TrimPrefix(path, prefix)
+	} else if strings.HasPrefix(path, "/files/") {
 		filename := strings.TrimPrefix(path, "/files/")
 		fullPath := filepath.Join(directory, filename)
-		err = os.WriteFile(fullPath, buf, 0644)
-		if err == nil {
-			//file has been written successfully
-			return "", 0, "", false, contentEncoding, nil
+		data, err := os.ReadFile(fullPath)
+		if err != nil {
+			return "", 0, "", false, contentEncoding, err // early return on error
 		}
-		return "", 0, "", false, contentEncoding, fmt.Errorf("failed to write file: %w", err)
-
+		contentType = "application/octet-stream"
+		responseBody = string(data) // no else needed — we already returned above
 	} else {
-
-		if path == "/user-agent" {
-			responseBody = header["User-Agent"]
-		} else if strings.HasPrefix(path, prefix) {
-			responseBody = strings.TrimPrefix(path, prefix)
-		} else if strings.HasPrefix(path, "/files/") {
-			filename := strings.TrimPrefix(path, "/files/")
-			// use directory + filename to build the full path
-			// then read the file with os.ReadFile(...)
-			fmt.Println("Filename:", filename)
-			fullPath := filepath.Join(directory, filename)
-			data, err := os.ReadFile(fullPath)
-			if err != nil {
-				return "", 0, "", false, contentEncoding, fmt.Errorf("File does not exsits: %s", fullPath)
-			} else {
-				contentType = "application/octet-stream"
-				responseBody = string(data)
-			}
-		} else {
-			if path == "/" {
-				return "", 0, "", true, contentEncoding, nil
-			} else {
-				return "", 0, "", false, contentEncoding, fmt.Errorf("malformed string: %s", path)
-			}
-		}
-		contentLength := len(responseBody)
-		return contentType, int32(contentLength), responseBody, true, contentEncoding, nil
+		return "", 0, "", false, contentEncoding, fmt.Errorf("not found: %s", path)
 	}
+
+	contentLength := len(responseBody)
+	return contentType, int32(contentLength), responseBody, true, contentEncoding, nil
+
 }
