@@ -133,12 +133,21 @@ func getResponseBody(path string, header map[string]string, directory string, me
 	contentType := "text/plain"
 	contentEncoding := ""
 
-	encoding, encodingExists := header["Accept-Encoding"]
+	encodings, encodingExists := header["Accept-Encoding"]
 	if encodingExists {
-		if encoding == "gzip" {
-			contentEncoding = "gzip"
-		} else {
-			contentEncoding = "invalid-encoding"
+		parts := strings.Split(encodings, ",")
+		hasGzip := false
+		for _, part := range parts {
+			part = strings.TrimSpace(part)
+			if part == "gzip" {
+				hasGzip = true
+				break
+			}
+			if hasGzip {
+				contentEncoding = "gzip"
+			} else {
+				contentEncoding = "invalid-encoding"
+			}
 		}
 	}
 
