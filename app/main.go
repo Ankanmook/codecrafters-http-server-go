@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -133,7 +134,6 @@ func getResponseBody(path string, header map[string]string, directory string, me
 	contentEncoding := ""
 
 	encoding, encodingExists := header["Accept-Encoding"]
-
 	if encodingExists {
 		if encoding == "gzip" {
 			contentEncoding = "gzip"
@@ -142,7 +142,24 @@ func getResponseBody(path string, header map[string]string, directory string, me
 		}
 	}
 
-	// handle "/" early, avoids nesting below
+	// POST /files/{filename} — write file
+	if method == "POST" && strings.HasPrefix(path, "/files/") {
+		contentLength, err := strconv.Atoi(header["Content-Length"])
+		if err != nil {
+			return "", 0, "", false, contentEncoding, fmt.Errorf("Bad Request")
+		}
+		buf := make([]byte, contentLength)
+		io.ReadFull(reader, buf)
+		filename := strings.TrimPrefix(path, "/files/")
+		fullPath := filepath.Join(directory, filename)
+		err = os.WriteFile(fullPath, buf, 0644)
+		if err != nil {
+			return "", 0, "", false, contentEncoding, fmt.Errorf("failed to write file: %w", err)
+		}
+		return "", 0, "", false, contentEncoding, nil
+	}
+
+	// GET routing...
 	if path == "/" {
 		return "", 0, "", true, contentEncoding, nil
 	}
