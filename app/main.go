@@ -2,6 +2,8 @@ package main
 
 import (
 	"bufio"
+	"bytes"
+	"compress/gzip"
 	"fmt"
 	"io"
 	"net"
@@ -55,6 +57,7 @@ func handleConn(conn net.Conn, directory string, err error) {
 	header, err := getHeader(reader)
 
 	contentType, contentLength, responseBody, hasResponseWithBody, contentEncoding, err := getResponseBody(path, header, directory, method, reader)
+
 	if method == "POST" && strings.HasPrefix(path, "/files/") {
 		if err == nil {
 			conn.Write([]byte("HTTP/1.1 201 Created\r\n\r\n"))
@@ -63,13 +66,25 @@ func handleConn(conn net.Conn, directory string, err error) {
 		}
 	} else if hasResponseWithBody {
 		if contentType == "application/octet-stream" || contentType == "text/plain" {
-			encodingHeader := ""
 			if contentEncoding == "gzip" {
-				encodingHeader = fmt.Sprintf("Content-Encoding: %s\r\n", contentEncoding)
+
+				var buf bytes.Buffer
+				gz := gzip.NewWriter(&buf)
+				gz.Write([]byte(responseBody))
+				gz.Close() // IMPORTANT: flushes gzip footer
+				responseBody = string(buf.Bytes())
+				contentLength = int32(len(buf.Bytes())) // compressed size, not original
+
+				headers := fmt.Sprintf("%s 200 OK\r\nContent-Type: %s\r\nContent-Encoding: gzip\r\nContent-Length: %d\r\n\r\n",
+					httpVersion, contentType, contentLength)
+				conn.Write([]byte(headers))
+				conn.Write([]byte(responseBody)) // raw binary bytes
+
+			} else {
+				conn.Write([]byte(fmt.Sprintf("%s 200 OK\r\nContent-Type: %s\r\nContent-Length: %d\r\n\r\n%s",
+					httpVersion, contentType, contentLength, responseBody,
+				)))
 			}
-			conn.Write([]byte(fmt.Sprintf("%s 200 OK\r\nContent-Type: %s\r\nContent-Length: %d\r\n%s\r\n%s",
-				httpVersion, contentType, contentLength, encodingHeader, responseBody,
-			)))
 		} else {
 			conn.Write([]byte("HTTP/1.1 200 OK\r\n\r\n"))
 		}
