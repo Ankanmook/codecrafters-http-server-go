@@ -98,6 +98,10 @@ func handleConn(conn net.Conn, directory string, err error) {
 		} else {
 			conn.Write([]byte("HTTP/1.1 404 Not Found\r\n\r\n"))
 		}
+
+		if header["Connection"] == "close" {
+			break
+		}
 	}
 }
 
