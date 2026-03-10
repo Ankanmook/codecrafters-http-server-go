@@ -54,7 +54,7 @@ func handleConn(conn net.Conn, directory string, err error) {
 	method, path, httpVersion, err := getRequest(reader)
 	header, err := getHeader(reader)
 
-	contentType, contentLength, responseBody, hasResponseWithBody, err := getResponseBody(path, header, directory, method, reader)
+	contentType, contentLength, responseBody, hasResponseWithBody, contentEncoding, err := getResponseBody(path, header, directory, method, reader)
 	if method == "POST" && strings.HasPrefix(path, "/files/") {
 		if err == nil {
 			conn.Write([]byte("HTTP/1.1 201 Created\r\n\r\n"))
@@ -62,10 +62,11 @@ func handleConn(conn net.Conn, directory string, err error) {
 			conn.Write([]byte("HTTP/1.1 500 Internal Server Error\r\n\r\n"))
 		}
 	} else if hasResponseWithBody {
-		if contentType == "application/octet-stream" || contentType == "text/plain" {
-			conn.Write([]byte(fmt.Sprintf("%s 200 OK\r\nContent-Type: %s\r\nContent-Length: %d\r\n\r\n%s",
+		if (contentType == "application/octet-stream" || contentType == "text/plain") && (contentEncoding == "gzip") {
+			conn.Write([]byte(fmt.Sprintf("%s 200 OK\r\nContent-Type: %s\r\nContent-Encoding: %s\r\nContent-Length: %d\r\n\r\n%s",
 				httpVersion,
 				contentType,
+				contentEncoding,
 				contentLength,
 				responseBody,
 			)))
@@ -126,29 +127,39 @@ func getRequest(reader *bufio.Reader) (string, string, string, error) {
 	return method, path, httpVersion, nil
 }
 
-func getResponseBody(path string, header map[string]string, directory string, method string, reader io.Reader) (string, int32, string, bool, error) {
+func getResponseBody(path string, header map[string]string, directory string, method string, reader io.Reader) (string, int32, string, bool, string, error) {
 	const prefix = "/echo/"
 	var responseBody string
 	contentType := "text/plain"
+	contentEncoding := ""
+
+	encoding, encodingExists := header["Accept-Encoding"]
+
+	if encodingExists {
+		if encoding == "gzip" {
+			contentEncoding = "gzip"
+		} else {
+			contentEncoding = "invalid-encoding"
+		}
+	}
 
 	if method == "POST" && strings.HasPrefix(path, "/files/") {
 		contentLength, err := strconv.Atoi(header["Content-Length"])
 		if err != nil {
-			return "", 0, "", false, fmt.Errorf("Bad Request")
+			return "", 0, "", false, contentEncoding, fmt.Errorf("Bad Request")
 		}
 
 		buf := make([]byte, contentLength) // create a buffer of the right size
 		io.ReadFull(reader, buf)           // fill it from the reader
-		fmt.Println("Body:", string(buf))  // verify it works
 
 		filename := strings.TrimPrefix(path, "/files/")
 		fullPath := filepath.Join(directory, filename)
 		err = os.WriteFile(fullPath, buf, 0644)
 		if err == nil {
 			//file has been written successfully
-			return "", 0, "", false, nil
+			return "", 0, "", false, contentEncoding, nil
 		}
-		return "", 0, "", false, fmt.Errorf("failed to write file: %w", err)
+		return "", 0, "", false, contentEncoding, fmt.Errorf("failed to write file: %w", err)
 
 	} else {
 
@@ -164,19 +175,19 @@ func getResponseBody(path string, header map[string]string, directory string, me
 			fullPath := filepath.Join(directory, filename)
 			data, err := os.ReadFile(fullPath)
 			if err != nil {
-				return "", 0, "", false, fmt.Errorf("File does not exsits: %s", fullPath)
+				return "", 0, "", false, contentEncoding, fmt.Errorf("File does not exsits: %s", fullPath)
 			} else {
 				contentType = "application/octet-stream"
 				responseBody = string(data)
 			}
 		} else {
 			if path == "/" {
-				return "", 0, "", true, nil
+				return "", 0, "", true, contentEncoding, nil
 			} else {
-				return "", 0, "", false, fmt.Errorf("malformed string: %s", path)
+				return "", 0, "", false, contentEncoding, fmt.Errorf("malformed string: %s", path)
 			}
 		}
 		contentLength := len(responseBody)
-		return contentType, int32(contentLength), responseBody, true, nil
+		return contentType, int32(contentLength), responseBody, true, contentEncoding, nil
 	}
 }
