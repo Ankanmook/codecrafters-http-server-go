@@ -100,6 +100,7 @@ func handleConn(conn net.Conn, directory string, err error) {
 		}
 
 		if header["Connection"] == "close" {
+			conn.Write([]byte("Connection: close"))
 			break
 		}
 	}
