@@ -88,7 +88,7 @@ func handleConn(conn net.Conn, directory string, err error) {
 					contentLength = int32(len(buf.Bytes())) // compressed size, not original
 
 					headers := fmt.Sprintf("%s 200 OK\r\nContent-Type: %s\r\nContent-Encoding: gzip\r\nContent-Length: %d\r\n%s\r\n",
-						httpVersion, contentType, connectionHeader, contentLength)
+						httpVersion, contentType, contentLength, connectionHeader)
 					conn.Write([]byte(headers))
 					conn.Write([]byte(responseBody)) // raw binary bytes
 
