@@ -62,14 +62,22 @@ func handleConn(conn net.Conn, directory string, err error) {
 			conn.Write([]byte("HTTP/1.1 500 Internal Server Error\r\n\r\n"))
 		}
 	} else if hasResponseWithBody {
-		if (contentType == "application/octet-stream" || contentType == "text/plain") && (contentEncoding == "gzip") {
-			conn.Write([]byte(fmt.Sprintf("%s 200 OK\r\nContent-Type: %s\r\nContent-Encoding: %s\r\nContent-Length: %d\r\n\r\n%s",
-				httpVersion,
-				contentType,
-				contentEncoding,
-				contentLength,
-				responseBody,
-			)))
+		if contentType == "application/octet-stream" || contentType == "text/plain" {
+			if contentEncoding == "gzip" {
+				conn.Write([]byte(fmt.Sprintf("%s 200 OK\r\nContent-Type: %s\r\nContent-Encoding: %s\r\nContent-Length: %d\r\n\r\n%s",
+					httpVersion,
+					contentType,
+					contentEncoding,
+					contentLength,
+					responseBody,
+				)))
+			} else {
+				conn.Write([]byte(fmt.Sprintf("%s 200 OK\r\nContent-Type: %s\r\nContent-Length: %d\r\n\r\n%s",
+					httpVersion,
+					contentType,
+					contentLength,
+					responseBody,
+			}
 		} else {
 			conn.Write([]byte("HTTP/1.1 200 OK\r\n\r\n"))
 		}
