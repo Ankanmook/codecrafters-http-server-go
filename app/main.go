@@ -84,7 +84,7 @@ func handleConn(conn net.Conn, directory string, err error) {
 					gz := gzip.NewWriter(&buf)
 					gz.Write([]byte(responseBody))
 					gz.Close() // IMPORTANT: flushes gzip footer
-					responseBody = buf.String()
+					responseBody = string(buf.Bytes())
 					contentLength = int32(len(buf.Bytes())) // compressed size, not original
 
 					headers := fmt.Sprintf("%s 200 OK\r\nContent-Type: %s\r\nContent-Encoding: gzip\r\nContent-Length: %d\r\n%s\r\n",
