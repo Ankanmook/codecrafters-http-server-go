@@ -31,8 +31,6 @@ func main() {
 		}
 	}
 
-	fmt.Println("Directory:", directory)
-
 	l, err := net.Listen("tcp", "0.0.0.0:4221")
 	if err != nil {
 		fmt.Println("Failed to bind to port 4221")
@@ -51,47 +49,56 @@ func handleConn(conn net.Conn, directory string, err error) {
 		fmt.Println("Error accepting connection: ", err.Error())
 		return
 	}
-
+	defer conn.Close() // close when function exits, not after each request
 	reader := bufio.NewReader(conn)
-	method, path, httpVersion, err := getRequest(reader)
-	header, err := getHeader(reader)
 
-	contentType, contentLength, responseBody, hasResponseWithBody, contentEncoding, err := getResponseBody(path, header, directory, method, reader)
-
-	if method == "POST" && strings.HasPrefix(path, "/files/") {
-		if err == nil {
-			conn.Write([]byte("HTTP/1.1 201 Created\r\n\r\n"))
-		} else {
-			conn.Write([]byte("HTTP/1.1 500 Internal Server Error\r\n\r\n"))
+	for {
+		method, path, httpVersion, err := getRequest(reader)
+		if err != nil {
+			break // EOF or client disconnected — exit loop
 		}
-	} else if hasResponseWithBody {
-		if contentType == "application/octet-stream" || contentType == "text/plain" {
-			if contentEncoding == "gzip" {
 
-				var buf bytes.Buffer
-				gz := gzip.NewWriter(&buf)
-				gz.Write([]byte(responseBody))
-				gz.Close() // IMPORTANT: flushes gzip footer
-				responseBody = string(buf.Bytes())
-				contentLength = int32(len(buf.Bytes())) // compressed size, not original
+		header, err := getHeader(reader)
+		if err != nil {
+			break
+		}
 
-				headers := fmt.Sprintf("%s 200 OK\r\nContent-Type: %s\r\nContent-Encoding: gzip\r\nContent-Length: %d\r\n\r\n",
-					httpVersion, contentType, contentLength)
-				conn.Write([]byte(headers))
-				conn.Write([]byte(responseBody)) // raw binary bytes
+		contentType, contentLength, responseBody, hasResponseWithBody, contentEncoding, err := getResponseBody(path, header, directory, method, reader)
 
+		if method == "POST" && strings.HasPrefix(path, "/files/") {
+			if err == nil {
+				conn.Write([]byte("HTTP/1.1 201 Created\r\n\r\n"))
 			} else {
-				conn.Write([]byte(fmt.Sprintf("%s 200 OK\r\nContent-Type: %s\r\nContent-Length: %d\r\n\r\n%s",
-					httpVersion, contentType, contentLength, responseBody,
-				)))
+				conn.Write([]byte("HTTP/1.1 500 Internal Server Error\r\n\r\n"))
+			}
+		} else if hasResponseWithBody {
+			if contentType == "application/octet-stream" || contentType == "text/plain" {
+				if contentEncoding == "gzip" {
+
+					var buf bytes.Buffer
+					gz := gzip.NewWriter(&buf)
+					gz.Write([]byte(responseBody))
+					gz.Close() // IMPORTANT: flushes gzip footer
+					responseBody = string(buf.Bytes())
+					contentLength = int32(len(buf.Bytes())) // compressed size, not original
+
+					headers := fmt.Sprintf("%s 200 OK\r\nContent-Type: %s\r\nContent-Encoding: gzip\r\nContent-Length: %d\r\n\r\n",
+						httpVersion, contentType, contentLength)
+					conn.Write([]byte(headers))
+					conn.Write([]byte(responseBody)) // raw binary bytes
+
+				} else {
+					conn.Write([]byte(fmt.Sprintf("%s 200 OK\r\nContent-Type: %s\r\nContent-Length: %d\r\n\r\n%s",
+						httpVersion, contentType, contentLength, responseBody,
+					)))
+				}
+			} else {
+				conn.Write([]byte("HTTP/1.1 200 OK\r\n\r\n"))
 			}
 		} else {
-			conn.Write([]byte("HTTP/1.1 200 OK\r\n\r\n"))
+			conn.Write([]byte("HTTP/1.1 404 Not Found\r\n\r\n"))
 		}
-	} else {
-		conn.Write([]byte("HTTP/1.1 404 Not Found\r\n\r\n"))
 	}
-	conn.Close()
 }
 
 func getHeader(reader *bufio.Reader) (map[string]string, error) {
