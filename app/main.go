@@ -65,11 +65,16 @@ func handleConn(conn net.Conn, directory string, err error) {
 
 		contentType, contentLength, responseBody, hasResponseWithBody, contentEncoding, err := getResponseBody(path, header, directory, method, reader)
 
+		connectionHeader := ""
+		if header["Connection"] == "close" {
+			connectionHeader = "Connection: close\r\n"
+		}
+
 		if method == "POST" && strings.HasPrefix(path, "/files/") {
 			if err == nil {
-				conn.Write([]byte("HTTP/1.1 201 Created\r\n\r\n"))
+				conn.Write([]byte(fmt.Sprintf("HTTP/1.1 201 Created\r\n%s\r\n")))
 			} else {
-				conn.Write([]byte("HTTP/1.1 500 Internal Server Error\r\n\r\n"))
+				conn.Write([]byte(fmt.Sprintf("HTTP/1.1 500 Internal Server Error\r\n%s\r\n")))
 			}
 		} else if hasResponseWithBody {
 			if contentType == "application/octet-stream" || contentType == "text/plain" {
@@ -79,28 +84,27 @@ func handleConn(conn net.Conn, directory string, err error) {
 					gz := gzip.NewWriter(&buf)
 					gz.Write([]byte(responseBody))
 					gz.Close() // IMPORTANT: flushes gzip footer
-					responseBody = string(buf.Bytes())
+					responseBody = buf.String()
 					contentLength = int32(len(buf.Bytes())) // compressed size, not original
 
-					headers := fmt.Sprintf("%s 200 OK\r\nContent-Type: %s\r\nContent-Encoding: gzip\r\nContent-Length: %d\r\n\r\n",
-						httpVersion, contentType, contentLength)
+					headers := fmt.Sprintf("%s 200 OK\r\nContent-Type: %s\r\nContent-Encoding: gzip\r\nContent-Length: %d\r\n%s\r\n",
+						httpVersion, contentType, connectionHeader, contentLength)
 					conn.Write([]byte(headers))
 					conn.Write([]byte(responseBody)) // raw binary bytes
 
 				} else {
-					conn.Write([]byte(fmt.Sprintf("%s 200 OK\r\nContent-Type: %s\r\nContent-Length: %d\r\n\r\n%s",
-						httpVersion, contentType, contentLength, responseBody,
+					conn.Write([]byte(fmt.Sprintf("%s 200 OK\r\nContent-Type: %s\r\nContent-Length: %d\r\n%s\r\n%s",
+						httpVersion, contentType, contentLength, connectionHeader, responseBody,
 					)))
 				}
 			} else {
-				conn.Write([]byte("HTTP/1.1 200 OK\r\n\r\n"))
+				conn.Write([]byte(fmt.Sprintf("HTTP/1.1 200 OK\r\n%s\r\n", connectionHeader)))
 			}
 		} else {
-			conn.Write([]byte("HTTP/1.1 404 Not Found\r\n\r\n"))
+			conn.Write([]byte(fmt.Sprintf("HTTP/1.1 404 Not Found\r\n%s\r\n", connectionHeader)))
 		}
 
 		if header["Connection"] == "close" {
-			conn.Write([]byte("Connection: close"))
 			break
 		}
 	}
