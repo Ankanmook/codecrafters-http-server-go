@@ -62,8 +62,8 @@ func handleConn(conn net.Conn, directory string, err error) {
 			conn.Write([]byte("HTTP/1.1 500 Internal Server Error\r\n\r\n"))
 		}
 	} else if hasResponseWithBody {
-		encodingHeader := ""
 		if contentType == "application/octet-stream" || contentType == "text/plain" {
+			encodingHeader := ""
 			if contentEncoding == "gzip" {
 				encodingHeader = fmt.Sprintf("Content-Encoding: %s\r\n", contentEncoding)
 			}
@@ -71,10 +71,6 @@ func handleConn(conn net.Conn, directory string, err error) {
 				httpVersion, contentType, contentLength, encodingHeader, responseBody,
 			)))
 		} else {
-			if contentEncoding == "gzip" {
-				encodingHeader = fmt.Sprintf("Content-Encoding: %s\r\n", contentEncoding)
-				conn.Write([]byte(fmt.Sprintf("HTTP/1.1 200 OK\r\n\r\n%s", encodingHeader)))
-			}
 			conn.Write([]byte("HTTP/1.1 200 OK\r\n\r\n"))
 		}
 	} else {
@@ -147,11 +143,11 @@ func getResponseBody(path string, header map[string]string, directory string, me
 				hasGzip = true
 				break
 			}
-			if hasGzip {
-				contentEncoding = "gzip"
-			} else {
-				contentEncoding = "invalid-encoding"
-			}
+		}
+		if hasGzip {
+			contentEncoding = "gzip"
+		} else {
+			contentEncoding = "invalid-encoding"
 		}
 	}
 
