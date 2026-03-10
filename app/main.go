@@ -77,6 +77,7 @@ func handleConn(conn net.Conn, directory string, err error) {
 					contentType,
 					contentLength,
 					responseBody,
+				)))
 			}
 		} else {
 			conn.Write([]byte("HTTP/1.1 200 OK\r\n\r\n"))
